@@ -1,0 +1,126 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Routemaster - Event-driven two-leg connection alerts
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Email address for Routemaster SNS alerts
+  RailRadarApiKey:
+    Type: String
+    Default: ""
+    NoEcho: true
+    Description: Optional RailRadar API key
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Timeout: 30
+    MemorySize: 256
+    Environment:
+      Variables:
+        WATCHES_TABLE: !Ref WatchesTable
+        ALERTS_TOPIC_ARN: !Ref RoutemasterAlertsTopic
+        RAILRADAR_API_KEY: !Ref RailRadarApiKey
+
+Resources:
+  WatchesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: routemaster_watches
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: watch_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: watch_id
+          KeyType: HASH
+      TimeToLiveSpecification:
+        AttributeName: ttl_epoch
+        Enabled: true
+
+  RoutemasterAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: routemaster-alerts
+
+  RoutemasterAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref RoutemasterAlertsTopic
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+
+  RoutemasterHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - DELETE
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+
+  WatchesApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: watches_api.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+      Events:
+        CreateWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RoutemasterHttpApi
+            Path: /watches
+            Method: POST
+        ListWatches:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RoutemasterHttpApi
+            Path: /watches
+            Method: GET
+        DeleteWatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref RoutemasterHttpApi
+            Path: /watches/{watch_id}
+            Method: DELETE
+
+  RouteEvaluatorFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: route_evaluator.handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref WatchesTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt RoutemasterAlertsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action: sns:Publish
+              Resource: "*"
+      Events:
+        AdaptiveTick:
+          Type: ScheduleV2
+          Properties:
+            Name: routemaster-tick
+            Description: Evaluates due Routemaster watches with distance-adaptive intervals
+            ScheduleExpression: rate(5 minutes)
+            Input: '{"source": "eventbridge-scheduler"}'
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for Routemaster HTTP API
+    Value: !Sub "https://${RoutemasterHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  TableName:
+    Value: !Ref WatchesTable
+  AlertsTopicArn:
+    Value: !Ref RoutemasterAlertsTopic

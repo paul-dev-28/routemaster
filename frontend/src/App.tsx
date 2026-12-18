@@ -4,6 +4,8 @@ import { TravelHelpAssistant } from './components/TravelHelpAssistant'
 import { OperationsDashboard } from './components/OperationsDashboard'
 import { Footer } from './components/Footer'
 import { loadLastRoute, saveLastRoute, type LastRoute } from './utils/weatherSource'
+import WatchesPanel from "./components/WatchesPanel";
+
 
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
@@ -653,7 +655,7 @@ export default function App() {
 
           {error && <div className="text-sm text-[#cf222e] dark:text-[#f85149] bg-[#ffebe9]/70 dark:bg-[#f85149]/15 border border-[#ffcecb] dark:border-[#f85149]/40 rounded-xl px-3.5 py-2">{error}</div>}
         </section>
-
+        <WatchesPanel /> 
         {journey && (
           <>
             <section className={`bg-white border border-slate-200 border-l-4 ${vs.border} rounded-2xl p-5 rm-card shadow-xs space-y-3`}>
