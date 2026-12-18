@@ -109,6 +109,13 @@ export function OperationsDashboard({
       return
     }
 
+    const shouldFetchLive = tick > 0 || Boolean(searchedHub)
+    if (!shouldFetchLive) {
+      setLiveStationTrains(null)
+      setLoading(false)
+      return
+    }
+
     setLoading(true)
     Promise.all([
       fetchBatchWeather(majorNearby.map(s => ({ id: s.code, lat: s.lat, lng: s.lng }))),
