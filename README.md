@@ -1,4 +1,5 @@
-# Routemaster
+# Routemaster [![CI](https://github.com/paul-dev-28/routemaster/actions/workflows/ci.yml/badge.svg)](https://github.com/paul-dev-28/routemaster/actions/workflows/ci.yml)
+
 
 **Proactive Multi - Leg Railway Connection Monitoring & Fog-Risk Alerting Platform**
 
