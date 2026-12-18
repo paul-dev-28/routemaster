@@ -31,8 +31,8 @@ const EMPTY = {
   leg1_train: "",
   leg2_train: "",
   junction: "",
-  distance_km: "220",
-  buffer_min: "30",
+  distance_km: "",
+  buffer_min: "",
   phone: "",
   next_option: "",
 };
@@ -180,11 +180,11 @@ export default function WatchesPanel({ draft }: { draft?: WatchDraft | null }) {
           </div>
           <div>
             <label htmlFor="rm-dist" className={LABEL_CLS}>Distance (km)</label>
-            <input id="rm-dist" type="number" min={1} required value={form.distance_km} onChange={e => setForm({ ...form, distance_km: e.target.value })} className={INPUT_CLS} />
+            <input id="rm-dist" type="number" min={1} required placeholder="e.g. 220" value={form.distance_km} onChange={e => setForm({ ...form, distance_km: e.target.value })} className={INPUT_CLS} />
           </div>
           <div>
             <label htmlFor="rm-buf" className={LABEL_CLS}>Buffer (min)</label>
-            <input id="rm-buf" type="number" min={0} required value={form.buffer_min} onChange={e => setForm({ ...form, buffer_min: e.target.value })} className={INPUT_CLS} />
+            <input id="rm-buf" type="number" min={0} required placeholder="e.g. 30" value={form.buffer_min} onChange={e => setForm({ ...form, buffer_min: e.target.value })} className={INPUT_CLS} />
           </div>
           <div>
             <label htmlFor="rm-phone" className={LABEL_CLS}>Phone (optional)</label>
