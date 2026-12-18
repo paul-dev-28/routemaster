@@ -222,7 +222,7 @@ export function OperationsDashboard({
 
   const renderDelayTable = (rows: DelayRow[], title: string, subtitle: string, showToggle = false) => (
     <section className="rm-card bg-white dark:bg-[#161b22] border border-[#cfe0f5] dark:border-[#30363d] rounded-2xl overflow-hidden [contain:layout_style]">
-      <div className="px-5 py-3.5 border-b border-[#dbeafe] dark:border-[#21262d] bg-[#f4f8fe] dark:bg-[#161b22] flex flex-wrap items-center justify-between gap-2">
+      <div className="px-4 py-2.5 border-b border-[#dbeafe] dark:border-[#21262d] bg-[#f4f8fe] dark:bg-[#161b22] flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-[#0f172a] dark:text-[#e6edf3]">{title}</h3>
           <p className="text-xs text-[#526580] dark:text-[#8b949e] mt-0.5">{subtitle}</p>
@@ -249,13 +249,13 @@ export function OperationsDashboard({
             : `No recent corridor delay checks in the last 6 hours. Live station board for ${activeCode} is not connected yet.`}
         </div>
       ) : (
-        <div className="overflow-x-auto thin-scroll">
-          <table className="w-full text-left border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-[#dbeafe] dark:border-[#21262d] text-[11px] uppercase tracking-wider text-[#526580] dark:text-[#8b949e] bg-[#f4f8fe]/60 dark:bg-[#0d1117]/40">
-                <th className="px-5 py-2.5 font-medium">Train</th>
-                <th className="px-4 py-2.5 font-medium whitespace-nowrap">Delay</th>
-                <th className="px-5 py-2.5 font-medium whitespace-nowrap text-right">
+        <div className={`overflow-x-auto thin-scroll ${rows.length > 3 ? 'max-h-[152px] overflow-y-auto' : ''}`}>
+          <table className="w-full text-left border-collapse text-[13px]">
+            <thead className="sticky top-0 z-10 bg-[#f4f8fe] dark:bg-[#0d1117]">
+              <tr className="border-b border-[#dbeafe] dark:border-[#21262d] text-[11px] uppercase tracking-wider text-[#526580] dark:text-[#8b949e]">
+                <th className="px-4 py-2 font-medium">Train</th>
+                <th className="px-3 py-2 font-medium whitespace-nowrap">Delay</th>
+                <th className="px-4 py-2 font-medium whitespace-nowrap text-right">
                   {usingLiveStation ? 'ETA / Platform' : 'Last checked'}
                 </th>
               </tr>
@@ -263,10 +263,10 @@ export function OperationsDashboard({
             <tbody className="divide-y divide-[#e8f1fc] dark:divide-[#21262d] tabular-nums">
               {rows.map(t => (
                 <tr key={t.train_number} className="hover:bg-[#f0f7ff] dark:hover:bg-[#21262d]/45 transition-colors">
-                  <td className="px-5 py-3 font-medium text-[#0f172a] dark:text-[#e6edf3]">
+                  <td className="px-4 py-2 font-medium text-[#0f172a] dark:text-[#e6edf3]">
                     {t.train_number} <span className="font-normal text-[#526580] dark:text-[#8b949e]">· {t.train_name}</span>
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
+                  <td className="px-3 py-2 whitespace-nowrap">
                     <span
                       className={`font-semibold ${
                         t.delay_min >= 120
@@ -279,7 +279,7 @@ export function OperationsDashboard({
                       {formatDelay(t.delay_min)} late
                     </span>
                   </td>
-                  <td className="px-5 py-3 text-xs text-[#526580] dark:text-[#8b949e] whitespace-nowrap text-right">
+                  <td className="px-4 py-2 text-xs text-[#526580] dark:text-[#8b949e] whitespace-nowrap text-right">
                     {usingLiveStation
                       ? [t.eta, t.platform ? `PF ${t.platform}` : null].filter(Boolean).join(' · ') || 'Live'
                       : t.age_min != null
