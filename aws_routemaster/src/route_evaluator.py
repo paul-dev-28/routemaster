@@ -107,6 +107,16 @@ def handler(event,context):
     for w in table.scan().get("Items",[]):
         if w.get("status")!="ACTIVE":
             continue
+        expires=int(w.get("expires_epoch",0))
+        if expires and now>=expires:
+            table.update_item(
+                Key={"watch_id":w["watch_id"]},
+                UpdateExpression="SET #st=:st,updated_epoch=:u",
+                ExpressionAttributeNames={"#st":"status"},
+                ExpressionAttributeValues={":st":"EXPIRED",":u":now}
+            )
+            results.append({"watch_id":w["watch_id"],"action":"EXPIRED"})
+            continue
         if not force and int(w.get("next_check_epoch",0))>now:
             results.append({"watch_id":w["watch_id"],"action":"NOT_DUE"})
             continue
@@ -150,11 +160,14 @@ def handler(event,context):
                     print(f"SMS skipped for {phone}: {err}")
             last_alert=now
         nxt=adaptive_interval(int(w.get("poll_interval_min",15)),new_state,vis,d1,stale["confidence"])
+        new_status="COMPLETED" if new_state=="MISSED" else "ACTIVE"
+        exp_epoch=expires if expires else now+12*3600
         table.update_item(
             Key={"watch_id":w["watch_id"]},
-            UpdateExpression="SET last_state=:s,last_delay_min=:d1,last_leg2_delay_min=:d2,last_fog_status=:f,last_alert_epoch=:a,last_live_epoch=:ll,confidence=:cf,effective_buffer_min=:eb,poll_interval_min=:pi,next_check_epoch=:nc,updated_epoch=:u",
-            ExpressionAttributeValues={":s":new_state,":d1":d1,":d2":d2,":f":fog_status,":a":last_alert,":ll":last_live,":cf":stale["confidence"],":eb":eff_buf,":pi":nxt,":nc":now+nxt*60,":u":now}
+            UpdateExpression="SET #st=:st,expires_epoch=:ex,last_state=:s,last_delay_min=:d1,last_leg2_delay_min=:d2,last_fog_status=:f,last_alert_epoch=:a,last_live_epoch=:ll,confidence=:cf,effective_buffer_min=:eb,poll_interval_min=:pi,next_check_epoch=:nc,updated_epoch=:u",
+            ExpressionAttributeNames={"#st":"status"},
+            ExpressionAttributeValues={":st":new_status,":ex":exp_epoch,":s":new_state,":d1":d1,":d2":d2,":f":fog_status,":a":last_alert,":ll":last_live,":cf":stale["confidence"],":eb":eff_buf,":pi":nxt,":nc":now+nxt*60,":u":now}
         )
-        results.append({"watch_id":w["watch_id"],"state":new_state,"effective_slack_min":slack,"effective_buffer_min":eff_buf,"confidence":stale["confidence"],"gps_age_min":stale["age_min"],"weather":fog_status,"alert_sent":send,"reason":reason,"next_interval_min":nxt})
+        results.append({"watch_id":w["watch_id"],"status":new_status,"state":new_state,"effective_slack_min":slack,"effective_buffer_min":eff_buf,"confidence":stale["confidence"],"gps_age_min":stale["age_min"],"weather":fog_status,"alert_sent":send,"reason":reason,"next_interval_min":nxt})
     print(json.dumps({"evaluated":results}))
     return {"statusCode":200,"evaluated":results}
