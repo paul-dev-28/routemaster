@@ -4,7 +4,7 @@ import { TravelHelpAssistant } from './components/TravelHelpAssistant'
 import { OperationsDashboard } from './components/OperationsDashboard'
 import { Footer } from './components/Footer'
 import { loadLastRoute, saveLastRoute, type LastRoute } from './utils/weatherSource'
-import WatchesPanel from "./components/WatchesPanel";
+import WatchesPanel, { type WatchDraft } from "./components/WatchesPanel";
 
 
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -235,6 +235,7 @@ export default function App() {
   const [seatBusy, setSeatBusy] = useState<Record<string, boolean>>({})
   const [showAllOpts, setShowAllOpts] = useState(false)
   const [sortBy, setSortBy] = useState<'arrival' | 'departure' | 'ride'>('arrival')
+  const [watchDraft, setWatchDraft] = useState<WatchDraft | null>(null)
 
 
   const seatKey = (o: OptionItem) => `${o.train_number}_${o.from_code}_${o.to_code}_${o.dep_date}_${seatClass}_${seatQuota}`
@@ -474,6 +475,25 @@ export default function App() {
 
   const vs = journey ? VERDICT_STYLE[journey.verdict] : VERDICT_STYLE.STAY_ON_TRAIN
 
+  const watchFromJourney = (j: Journey) => {
+    const opts = j.options || []
+    const leg2No = j.leg2?.number || opts.find(o => o.mode === 'TRAIN' && o.train_number)?.train_number || ''
+    const alt = opts.find(o => o.mode === 'TRAIN' && o.train_number && o.train_number !== leg2No) || opts.find(o => o.mode !== 'TRAIN')
+    const nextOpt = alt ? `${alt.title}${alt.time_label ? ` (${alt.time_label})` : ''}` : (j.best_bailout ? `Road via ${j.best_bailout.station_name} (${j.best_bailout.bus_arr_fmt})` : 'Check station board')
+    const dist = j.leg1.distance_to_junction_km ?? j.gps?.dist_to_junction_km ?? 220
+    const buf = j.transfer?.raw_buffer_min ?? 30
+    setWatchDraft({
+      leg1_train: j.leg1.number || leg1.trim(),
+      leg2_train: leg2No || leg2.trim(),
+      junction: (j.transfer?.station || junction.code || '').toUpperCase(),
+      distance_km: Math.max(1, Math.round(dist)),
+      buffer_min: Math.max(0, Math.round(buf)),
+      next_option: nextOpt,
+      nonce: Date.now()
+    })
+    document.getElementById('watches-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
   return (
     <div className="min-h-screen bg-transparent dark:bg-[#0d1117] text-[#0f172a] dark:text-[#e6edf3]">
       <header className="rm-sticky-layer sticky top-0 z-30 w-full border-b border-[#cfe0f5] dark:border-[#30363d] bg-[#f5faff] dark:bg-[#010409]">
@@ -655,7 +675,7 @@ export default function App() {
 
           {error && <div className="text-sm text-[#cf222e] dark:text-[#f85149] bg-[#ffebe9]/70 dark:bg-[#f85149]/15 border border-[#ffcecb] dark:border-[#f85149]/40 rounded-xl px-3.5 py-2">{error}</div>}
         </section>
-        <WatchesPanel /> 
+        <WatchesPanel draft={watchDraft} /> 
         {journey && (
           <>
             <section className={`bg-white border border-slate-200 border-l-4 ${vs.border} rounded-2xl p-5 rm-card shadow-xs space-y-3`}>
@@ -673,9 +693,14 @@ export default function App() {
                       : 'Not live right now · using timetable + weather estimate'}
                   </span>
                 </div>
-                <button onClick={() => speak(journey.spoken_summary)} className="text-xs font-medium text-[#2563eb] dark:text-[#60a5fa] hover:underline">
-                  Read aloud
-                </button>
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => watchFromJourney(journey)} className="text-xs font-medium px-3 py-1 rounded-lg bg-[#2563eb] text-white hover:bg-[#1d4ed8] cursor-pointer">
+                    Watch this connection
+                  </button>
+                  <button onClick={() => speak(journey.spoken_summary)} className="text-xs font-medium text-[#2563eb] dark:text-[#60a5fa] hover:underline cursor-pointer">
+                    Read aloud
+                  </button>
+                </div>
               </div>
               <h2 className="text-lg font-semibold text-[#0f172a] dark:text-[#e6edf3]">{journey.headline}</h2>
               <p className="text-sm text-[#526580] dark:text-[#8b949e]">{journey.summary}</p>
