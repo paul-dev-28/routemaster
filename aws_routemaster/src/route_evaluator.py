@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import time
@@ -7,8 +8,13 @@ import boto3
 table=boto3.resource("dynamodb").Table(os.environ["WATCHES_TABLE"])
 TOPIC_ARN=os.environ["ALERTS_TOPIC_ARN"]
 RAILRADAR_KEY=os.environ.get("RAILRADAR_API_KEY","")
+SES_FROM=os.environ.get("SES_FROM_EMAIL","").strip()
+SES_TO=os.environ.get("SES_TO_EMAIL","").strip()
+APP_URL=os.environ.get("APP_URL","").strip()
 sns=boto3.client("sns")
+ses=boto3.client("ses")
 RANK={"SAFE":0,"AT_RISK":1,"MISSED":2}
+BADGE={"MISSED":("#dc2626","#fef2f2","#991b1b"),"AT_RISK":("#d97706","#fffbeb","#92400e"),"SAFE":("#059669","#ecfdf5","#065f46")}
 
 STATION_INTERCHANGE_MIN={
     "HWH":25,"SDAH":22,"NDLS":25,"DLI":22,"CNB":20,"BSB":18,"DDU":18,
@@ -96,6 +102,50 @@ def should_alert(prev_state,new_state,prev_delay,new_delay,last_alert,now):
         return True,"DELAY_JUMP_15M"
     return False,"DEDUP_SKIPPED"
 
+def build_alert_html(state,w,d1,d2,slack,eff_buf,base_buf,stale,age_txt,fog_status,vis,reason):
+    accent,pill_bg,pill_fg=BADGE.get(state,BADGE["SAFE"])
+    jnc=html.escape(str(w["junction"]),quote=True)
+    t1=html.escape(str(w["leg1_train"]),quote=True)
+    t2=html.escape(str(w["leg2_train"]),quote=True)
+    nxt_opt=html.escape(str(w.get("next_option","Check station board")),quote=True)
+    fog_lbl=html.escape(str(fog_status).replace("_"," "),quote=True)
+    vis_txt=f"{int(vis)} m" if vis is not None else "N/A"
+    conf_txt=html.escape(f"{stale['confidence']} ({age_txt})",quote=True)
+    rsn_txt=html.escape(str(reason).replace("_"," "),quote=True)
+    slack_txt=f"+{slack}m" if slack>0 else f"{slack}m"
+    cta=""
+    if APP_URL.startswith(("https://","http://")):
+        url=html.escape(APP_URL,quote=True)
+        cta=f'<tr><td style="padding:4px 24px 24px 24px;"><a href="{url}" style="display:inline-block;background:{accent};color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:6px;">Open Routemaster</a></td></tr>'
+    return (
+        '<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f4f6f8;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,Arial,sans-serif;color:#111827;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;overflow:hidden;">'
+        f'<tr><td style="height:5px;background:{accent};line-height:5px;font-size:0;">&nbsp;</td></tr>'
+        '<tr><td style="padding:20px 24px 8px 24px;">'
+        f'<span style="display:inline-block;background:{pill_bg};color:{pill_fg};font-size:11px;font-weight:700;letter-spacing:0.6px;padding:4px 10px;border-radius:999px;">{state.replace("_"," ")}</span>'
+        f'<h1 style="margin:12px 0 4px 0;font-size:20px;font-weight:700;color:#111827;">{t1} &rarr; {t2} at {jnc}</h1>'
+        f'<p style="margin:0;font-size:13px;color:#6b7280;">Trigger: {rsn_txt}</p>'
+        '</td></tr>'
+        '<tr><td style="padding:16px 24px;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate;border-spacing:8px 8px;margin:-8px;">'
+        '<tr>'
+        f'<td width="50%" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;">Leg 1 Delay</div><div style="font-size:18px;font-weight:700;margin-top:4px;">+{d1}m</div></td>'
+        f'<td width="50%" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;">Leg 2 Delay</div><div style="font-size:18px;font-weight:700;margin-top:4px;">+{d2}m</div></td>'
+        '</tr><tr>'
+        f'<td width="50%" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;">Effective Slack</div><div style="font-size:18px;font-weight:700;color:{accent};margin-top:4px;">{slack_txt}</div></td>'
+        f'<td width="50%" style="background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;"><div style="font-size:11px;color:#6b7280;text-transform:uppercase;">Buffer</div><div style="font-size:18px;font-weight:700;margin-top:4px;">{eff_buf}m</div><div style="font-size:11px;color:#6b7280;margin-top:2px;">base {base_buf}m + stale {stale["extra_min"]}m</div></td>'
+        '</tr></table></td></tr>'
+        '<tr><td style="padding:4px 24px 16px 24px;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;border-top:1px solid #e5e7eb;">'
+        f'<tr><td style="padding:10px 0;color:#6b7280;border-bottom:1px solid #f3f4f6;">Weather &amp; Visibility</td><td align="right" style="padding:10px 0;font-weight:600;border-bottom:1px solid #f3f4f6;">{fog_lbl} ({vis_txt})</td></tr>'
+        f'<tr><td style="padding:10px 0;color:#6b7280;border-bottom:1px solid #f3f4f6;">GPS Confidence</td><td align="right" style="padding:10px 0;font-weight:600;border-bottom:1px solid #f3f4f6;">{conf_txt}</td></tr>'
+        f'<tr><td style="padding:10px 0;color:#6b7280;">Next Option</td><td align="right" style="padding:10px 0;font-weight:700;color:#111827;">{nxt_opt}</td></tr>'
+        '</table></td></tr>'
+        f'{cta}'
+        '<tr><td style="padding:12px 24px;background:#f9fafb;border-top:1px solid #e5e7eb;font-size:11px;color:#6b7280;">Routemaster automated connection alert. Confirm platform changes and TDR rules via official railway channels.</td></tr>'
+        '</table></body></html>'
+    )
+
 def handler(event,context):
     now=int(time.time())
     force=bool(event.get("force",False))
@@ -144,14 +194,36 @@ def handler(event,context):
         last_alert=int(w.get("last_alert_epoch",0))
         if send:
             age_txt=f"{stale['age_min']}m old" if stale["age_min"] is not None else "no live feed"
+            vis_txt=f"{int(vis)}m" if vis is not None else "N/A"
+            subject=f"Routemaster [{new_state}] {w['junction']} ({w['leg1_train']} -> {w['leg2_train']})"
             msg=(
                 f"Routemaster [{new_state}] at {w['junction']}\n"
                 f"Leg 1 ({w['leg1_train']}): +{d1}m | Leg 2 ({w['leg2_train']}): +{d2}m\n"
                 f"Effective slack: {slack}m | Buffer: {eff_buf}m (base {base_buf}m + stale {stale['extra_min']}m)\n"
-                f"Confidence: {stale['confidence']} ({age_txt}) | Weather: {fog_status}\n"
+                f"Confidence: {stale['confidence']} ({age_txt}) | Weather: {fog_status} ({vis_txt})\n"
                 f"Next option: {w.get('next_option','Check station board')}"
             )
-            sns.publish(TopicArn=TOPIC_ARN,Subject=f"Routemaster [{new_state}] {w['junction']} ({w['leg1_train']} -> {w['leg2_train']})",Message=msg)
+            recipient=(w.get("email") or SES_TO).strip()
+            sent_email=False
+            if SES_FROM and recipient:
+                try:
+                    html_body=build_alert_html(new_state,w,d1,d2,slack,eff_buf,base_buf,stale,age_txt,fog_status,vis,reason)
+                    ses.send_email(
+                        Source=f"Routemaster Alerts <{SES_FROM}>",
+                        Destination={"ToAddresses":[recipient]},
+                        Message={
+                            "Subject":{"Data":subject,"Charset":"UTF-8"},
+                            "Body":{
+                                "Text":{"Data":msg,"Charset":"UTF-8"},
+                                "Html":{"Data":html_body,"Charset":"UTF-8"},
+                            },
+                        },
+                    )
+                    sent_email=True
+                except Exception as err:
+                    print(f"SES failed, falling back to SNS: {err}")
+            if not sent_email:
+                sns.publish(TopicArn=TOPIC_ARN,Subject=subject,Message=msg)
             phone=w.get("phone","")
             if phone.startswith("+"):
                 try:

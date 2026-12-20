@@ -5,12 +5,16 @@ Description: Routemaster - Event-driven two-leg connection alerts
 Parameters:
   AlertEmail:
     Type: String
-    Description: Email address for Routemaster SNS alerts
+    Description: Email address for Routemaster SNS/SES alerts
   RailRadarApiKey:
     Type: String
     Default: ""
     NoEcho: true
     Description: Optional RailRadar API key
+  AppUrl:
+    Type: String
+    Default: ""
+    Description: Optional frontend URL for the email CTA button
 
 Globals:
   Function:
@@ -98,6 +102,11 @@ Resources:
     Properties:
       CodeUri: src/
       Handler: route_evaluator.handler
+      Environment:
+        Variables:
+          SES_FROM_EMAIL: !Ref AlertEmail
+          SES_TO_EMAIL: !Ref AlertEmail
+          APP_URL: !Ref AppUrl
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref WatchesTable
@@ -105,7 +114,9 @@ Resources:
             TopicName: !GetAtt RoutemasterAlertsTopic.TopicName
         - Statement:
             - Effect: Allow
-              Action: sns:Publish
+              Action:
+                - sns:Publish
+                - ses:SendEmail
               Resource: "*"
       Events:
         AdaptiveTick:

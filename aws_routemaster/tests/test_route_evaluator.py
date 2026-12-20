@@ -174,3 +174,32 @@ def test_missed_auto_completes_watch(mocks):
     assert row["alert_sent"] is True
     assert row["reason"] == "STATE_ESCALATION"
     sns.publish.assert_called_once()
+
+
+def test_ses_html_email_sent_when_configured(mocks, monkeypatch):
+    table, sns = mocks
+    fake_ses = MagicMock()
+    monkeypatch.setattr(reval, "ses", fake_ses)
+    monkeypatch.setattr(reval, "SES_FROM", "alerts@example.com")
+    monkeypatch.setattr(reval, "SES_TO", "user@example.com")
+    monkeypatch.setattr(reval, "APP_URL", "https://routemaster.example.com")
+    table.scan.return_value = {
+        "Items": [make_watch(buffer_min=16, last_state="AT_RISK", next_option="12321 <PF 2>")]
+    }
+    res = reval.handler(
+        {
+            "force": True,
+            "simulated_leg1_delay_min": 30,
+            "simulated_leg2_delay_min": 0,
+            "simulated_visibility_m": 150,
+            "simulated_stale_min": 0,
+        },
+        None,
+    )
+    assert res["evaluated"][0]["alert_sent"] is True
+    sns.publish.assert_not_called()
+    fake_ses.send_email.assert_called_once()
+    html_body = fake_ses.send_email.call_args.kwargs["Message"]["Body"]["Html"]["Data"]
+    assert "MISSED" in html_body
+    assert "12321 &lt;PF 2&gt;" in html_body
+    assert "https://routemaster.example.com" in html_body
