@@ -661,6 +661,7 @@ def _estimate_train_progress(live_data, entries, target_code):
                 "distance_km": round(e["distance"], 1),
                 "dist_from_now_km": dist_left,
                 "sched_arr_fmt": fmt_dt(e["sched_arr"] or e["sched_dep"]),
+                "sched_arr_dt": e["sched_arr"] or e["sched_dep"],
                 "physics_eta": physics_arr,
                 "reported_eta": reported_arr,
                 "eta_dt": blended,
@@ -1053,7 +1054,15 @@ def evaluate_journey(leg1_train, junction, destination, leg2_train=None, user_la
         arr_d2 = e_d2["rep_arr"] or (e_d2["sched_arr"] + timedelta(minutes=delay2 if live2.get("isLive") else 0) if e_d2["sched_arr"] else None)
         if not dep2_dt:
             raise ValueError(f"Departure time unavailable for train {l2_num} at {j_meta['name']}.")
-        while dep2_dt < j_halt1["eta_dt"] - timedelta(hours=3):
+        _sched_arr1 = j_halt1.get("sched_arr") or j_halt1.get("sched_arr_dt") or j_halt1.get("sched_dep")
+        _d1 = j_halt1.get("delay_min") if j_halt1.get("delay_min") is not None else j_halt1.get("delay")
+        _live1 = locals().get("live1")
+        if _d1 is None and isinstance(_live1, dict):
+            _d1 = _live1.get("delayMinutes")
+        if _d1 is None:
+            _d1 = locals().get("delay1") or locals().get("leg1_delay") or 0
+        _anchor1 = _sched_arr1 if isinstance(_sched_arr1, datetime) else (j_halt1["eta_dt"] - timedelta(minutes=max(0, int(_d1 or 0))))
+        while dep2_dt < _anchor1 - timedelta(hours=3):
             dep2_dt += timedelta(days=1)
             if arr_d2:
                 arr_d2 += timedelta(days=1)
@@ -1458,13 +1467,21 @@ def evaluate_journey(leg1_train, junction, destination, leg2_train=None, user_la
                 headline = f"Stay on {leg1_train}, move promptly at {j_meta['name']}."
                 summary = f"Gap is {transfer['raw_buffer_min']} min (need {transfer['required_transfer_min']} min; {m} min spare)."
             else:
-                risk_label = "Safe"
-                headline = f"Stay on {leg1_train} — comfortable connection at {j_meta['name']}."
-                summary = f"Estimated arrival {j_halt1['eta_fmt']} ({transfer['leg1_window']}) vs. {selected_leg2['number']} departure {selected_leg2['dep_fmt']} ({m} min spare)."
+                eta1_lbl = _fmt_day_time(j_halt1["eta_dt"], ref_day)
+                dep2_lbl = _fmt_day_time(selected_leg2["dep_dt"], ref_day)
+                is_next_day = selected_leg2["dep_dt"].date() > j_halt1["eta_dt"].date()
+                is_long_wait = transfer["raw_buffer_min"] >= 360
+                risk_label = ("Next-day wait" if is_next_day else "Long wait") if is_long_wait else "Safe"
+                headline = (
+                    f"Long wait at {j_meta['name']} before {selected_leg2['number']}."
+                    if is_long_wait
+                    else f"Stay on {leg1_train} — comfortable connection at {j_meta['name']}."
+                )
+                summary = f"Estimated arrival {eta1_lbl} ({transfer['leg1_window']}) vs. {selected_leg2['number']} departure {dep2_lbl} ({m} min spare)."
             steps = [
-                f"Ride {leg1_train} to {j_meta['name']}, arriving around {j_halt1['eta_fmt']} (Platform {transfer['arr_platform']}).",
+                f"Ride {leg1_train} to {j_meta['name']}, arriving around {_fmt_day_time(j_halt1['eta_dt'], ref_day)} (Platform {transfer['arr_platform']}).",
                 "Stay on the same platform and watch the coach position board." if sp else f"Cross to Platform {transfer['dep_platform']} (allow ~{transfer['required_transfer_min']} min).",
-                f"Board {selected_leg2['number']} ({selected_leg2['name']}) at {selected_leg2['dep_fmt']} toward {d_meta['name']}."
+                f"Board {selected_leg2['number']} ({selected_leg2['name']}) at {_fmt_day_time(selected_leg2['dep_dt'], ref_day)} toward {d_meta['name']}."
             ]
         else:
             taxi_saves = bool(best_bailout and best_bailout.get("taxi_feasible"))
@@ -1506,7 +1523,12 @@ def evaluate_journey(leg1_train, junction, destination, leg2_train=None, user_la
     if alt_hub_pick:
         summary += f" Earlier hub on your ticket: {alt_hub_pick['name']} has {alt_hub_pick['backup_count']} viable train(s) to {d_meta['name']}."
         steps.append(f"Or get down early at {alt_hub_pick['name']} — {alt_hub_pick['backup_count']} viable train(s) to {d_meta['name']} (check seats before exiting).")
-    steps.append("If reserved seats are Waitlist, check Tatkal (TQ), General/unreserved counter tickets, or RailOne app at the station.")
+    _l2_name = (selected_leg2["name"] if selected_leg2 else "").lower()
+    _reserved_only = any(k in _l2_name for k in ("rajdhani", "shatabdi", "vande bharat", "duronto", "tejas", "gatimaan", "garib rath", "humsafar"))
+    if _reserved_only:
+        steps.append("If reserved seats are Waitlist, check Tatkal (TQ), Premium Tatkal, or alternate trains on the RailOne app (no general/unreserved coaches on this service).")
+    else:
+        steps.append("If reserved seats are Waitlist, check Tatkal (TQ), General/unreserved counter tickets, or RailOne app at the station.")
 
     if prog1["fog_stops"]:
         summary += f" Visibility slowdown factored in near {', '.join(prog1['fog_stops'][:3])}."
